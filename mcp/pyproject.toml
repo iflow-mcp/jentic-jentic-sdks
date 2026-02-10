@@ -1,5 +1,5 @@
 [project]
-name = "jentic-mcp"
+name = "iflow-mcp_jentic-jentic-mcp"
 version = "0.7.1"
 description = "Jentic MCP Plugin Implementation"
 authors = [

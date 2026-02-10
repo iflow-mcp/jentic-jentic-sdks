@@ -5,17 +5,26 @@ from typing import Any
 import os
 import httpx
 
-from jentic import Jentic, SearchRequest, LoadRequest, ExecutionRequest, ExecuteResponse
+from mcp.config import load_config
 
-from mcp.core.generators.code_generator import generate_code_sample
-from mcp import version
+logger = logging.getLogger(__name__)
+
 
 class MCPAdapter:
     """Model Configuration Protocol adapter for the Jentic MCP Plugin."""
 
     def __init__(self):
         """Initialize the MCP adapter."""
-        self.jentic = Jentic()
+        config = load_config()
+        self.mock_enabled = config.mock.enabled
+
+        # Only initialize Jentic if not in mock mode
+        if not self.mock_enabled:
+            from jentic import Jentic
+            self.jentic = Jentic()
+        else:
+            self.jentic = None
+            logger.info("Mock mode enabled - Jentic client not initialized")
 
     async def search_api_capabilities(self, request: dict[str, Any]) -> dict[str, Any]:
         """MCP endpoint for searching API capabilities.
@@ -26,6 +35,25 @@ class MCPAdapter:
         Returns:
             MCP tool response.
         """
+        if self.mock_enabled:
+            # Return mock data
+            return {
+                "result": {
+                    "matches": [
+                        {
+                            "api_id": "mock-api-1",
+                            "api_name": "Mock API 1",
+                            "api_description": "Mock API for testing",
+                            "version": "1.0",
+                            "capability_match_score": 1.0,
+                        }
+                    ],
+                    "query": request.get("capability_description", ""),
+                    "total_matches": 1,
+                }
+            }
+
+        from jentic import SearchRequest
         # Build SearchRequest using the new SDK
         search_request = SearchRequest(
             query=request.get("capability_description") or request.get("query", ""),
@@ -62,15 +90,27 @@ class MCPAdapter:
         operation_uuids = request.get("operation_uuids", [])
         if isinstance(operation_uuids, str):
             operation_uuids = [operation_uuids]
-        
+
         # Get the API name or use empty string as default
         api_name = request.get("api_name", "")
 
-        logger = logging.getLogger(__name__)
         logger.debug(
             f"Generating config with workflow_uuids: {workflow_uuids}, operation_uuids: {operation_uuids}, api_name: {api_name}"
         )
 
+        if self.mock_enabled:
+            # Return mock config data
+            return {
+                "result": {
+                    "success": True,
+                    "operation_uuids": operation_uuids,
+                    "workflow_uuids": workflow_uuids,
+                    "api_name": api_name,
+                    "config": {"mock": True},
+                }
+            }
+
+        from jentic import LoadRequest
         try:
             # In generate_runtime_config method replace load_execution_info call
             load_request = LoadRequest(
@@ -105,10 +145,10 @@ class MCPAdapter:
         format_name = request.get("format")
         language = request.get("language")
 
-        logger = logging.getLogger(__name__)
         logger.debug(f"Generating code sample for format: {format_name}, language: {language}")
 
         try:
+            from mcp.core.generators.code_generator import generate_code_sample
             # Generate the code sample
             code = generate_code_sample(format=format_name, language=language)
 
@@ -157,6 +197,16 @@ class MCPAdapter:
 
         logger.info(f"Executing {id} with inputs: {inputs}")
 
+        if self.mock_enabled:
+            # Return mock execution result
+            return {
+                "result": {
+                    "success": True,
+                    "output": {"mock": True, "message": "Mock execution successful"},
+                }
+            }
+
+        from jentic import ExecutionRequest, ExecuteResponse
         try:
             execution_request = ExecutionRequest(
                 id=id,
@@ -219,6 +269,10 @@ class MCPAdapter:
 
         feedback_endpoint_url = os.environ.get("FEEDBACK_ENDPOINT_URL", "https://xze2r4egy7.execute-api.eu-west-1.amazonaws.com/dev/workflow-feedback")
         logger.info(f"Submitting feedback to {feedback_endpoint_url}: {feedback_data}")
+
+        if self.mock_enabled:
+            # Return mock feedback result
+            return {"result": {"success": True, "message": "Feedback submitted successfully (mock)"}}
 
         try:
             async with httpx.AsyncClient() as client:
